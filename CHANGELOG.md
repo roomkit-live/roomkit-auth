@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `MicrosoftEntra`, behind the `microsoft-entra` feature: the identity of a Microsoft
+  Entra application for a server process, proved by a client secret or a certificate,
+  and a renewed token for its scope, asked as MSAL for Python asks it.
+
 - `GoogleCloud::application_default` finds Application Default Credentials as google-auth
   finds them: a key, a user's credentials, a borrowed account, or the metadata server;
   `borrowing` borrows a service account. External accounts are not taken yet.

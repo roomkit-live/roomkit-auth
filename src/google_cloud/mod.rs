@@ -32,14 +32,13 @@ use std::time::Duration;
 
 use reqwest::header::HeaderValue;
 
+use crate::pace::Pace;
 use crate::{Error, Secret, tls::tls_config};
 use borrowed::Borrowing;
 #[doc(hidden)]
 pub use environment::{Environment, File, Variable};
 use key::Key;
 use metadata::Machine;
-#[doc(hidden)]
-pub use token::{Clock, Pace, Wait};
 use token::{Granted, Sender};
 use user::User;
 

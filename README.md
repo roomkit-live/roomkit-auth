@@ -66,6 +66,26 @@ roomkit-auth = { version = "0.1", default-features = false, features = ["google-
 The browser sign-in of ChatGPT and Google accounts is the default `accounts`
 feature.
 
+## Microsoft Entra identities for servers
+
+The `microsoft-entra` feature gives the identity a server process calls
+Microsoft APIs as, such as a Teams bot calling the Bot Framework, through
+Microsoft Entra's client credentials:
+`MicrosoftEntra::client_secret(application, secret, client)` proves the
+application with its client secret, `MicrosoftEntra::certificate(application,
+certificate, client)` with a certificate's signed assertion, and
+`access_token()` returns a token for the application's scope. The tenant's
+OpenID configuration names the token endpoint; a token is kept while five
+minutes or more of it are left. This follows Microsoft's
+[client credentials flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)
+as MSAL for Python asks it. A refusal names Entra's error code and
+description, which say why the application was refused; no failure holds a
+URL, a token or a secret.
+
+```toml
+roomkit-auth = { version = "0.1", default-features = false, features = ["microsoft-entra"] }
+```
+
 ## When it fits
 
 It fits an open-source or locally hosted application, such as a command-line tool

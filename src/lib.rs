@@ -8,6 +8,12 @@ mod google;
 mod google_cloud;
 #[cfg(feature = "accounts")]
 mod http;
+#[cfg(feature = "microsoft-entra")]
+mod microsoft_entra;
+#[cfg(any(feature = "google-cloud", feature = "microsoft-entra"))]
+mod pace;
+#[cfg(any(feature = "google-cloud", feature = "microsoft-entra"))]
+mod python_json;
 #[cfg(feature = "accounts")]
 pub use google::{Google, GoogleAccount};
 #[cfg(feature = "accounts")]
@@ -19,7 +25,11 @@ mod secret;
 mod signin;
 #[cfg(feature = "accounts")]
 mod store;
-#[cfg(any(feature = "accounts", feature = "google-cloud"))]
+#[cfg(any(
+    feature = "accounts",
+    feature = "google-cloud",
+    feature = "microsoft-entra"
+))]
 mod tls;
 
 #[cfg(feature = "accounts")]
@@ -30,7 +40,12 @@ pub use error::Error;
 pub use google_cloud::GoogleCloud;
 #[cfg(feature = "google-cloud")]
 #[doc(hidden)]
-pub use google_cloud::{Clock, Environment, File, Pace, Variable, Wait};
+pub use google_cloud::{Environment, File, Variable};
+#[cfg(feature = "microsoft-entra")]
+pub use microsoft_entra::{EntraApplication, EntraCertificate, EntraError, MicrosoftEntra};
+#[cfg(any(feature = "google-cloud", feature = "microsoft-entra"))]
+#[doc(hidden)]
+pub use pace::{Clock, Pace, Wait};
 #[cfg(feature = "accounts")]
 pub use remote::RemoteSignIn;
 pub use secret::Secret;

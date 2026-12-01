@@ -2,6 +2,8 @@
 //! signs: `", "` and `": "` between members, each character past ASCII
 //! escaped. An assertion signed over other bytes is another assertion.
 
+use crate::python_json::quoted;
+
 /// A member's value: text or a whole number.
 pub(super) enum Member<'a> {
     Text(&'a str),
@@ -24,30 +26,6 @@ pub(super) fn dumps(members: &[(&str, Member<'_>)]) -> String {
     }
     written.push('}');
     written
-}
-
-/// `text` as a JSON string, as Python escapes it with `ensure_ascii`.
-fn quoted(written: &mut String, text: &str) {
-    written.push('"');
-    for character in text.chars() {
-        match character {
-            '"' => written.push_str("\\\""),
-            '\\' => written.push_str("\\\\"),
-            '\n' => written.push_str("\\n"),
-            '\r' => written.push_str("\\r"),
-            '\t' => written.push_str("\\t"),
-            '\u{8}' => written.push_str("\\b"),
-            '\u{c}' => written.push_str("\\f"),
-            ' '..='~' => written.push(character),
-            _ => {
-                let mut units = [0; 2];
-                for unit in character.encode_utf16(&mut units) {
-                    written.push_str(&format!("\\u{unit:04x}"));
-                }
-            }
-        }
-    }
-    written.push('"');
 }
 
 #[cfg(test)]

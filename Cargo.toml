@@ -28,6 +28,10 @@ accounts = [
 # key, Application Default Credentials, the metadata server, a borrowed
 # service account. Signed with ring, which rustls already brings.
 google-cloud = ["dep:ring", "dep:rustls-pki-types", "reqwest/form"]
+# The identity a server process calls Microsoft APIs as, through Microsoft
+# Entra's client credentials: a client secret, or a certificate's signed
+# assertion, as MSAL asks them. Signed with ring.
+microsoft-entra = ["dep:ring", "dep:rustls-pki-types"]
 
 [dependencies]
 base64 = "0.23"
