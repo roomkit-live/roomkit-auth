@@ -61,4 +61,14 @@ pub enum Error {
     /// Identity was granted but plan usage was not.
     #[error("ChatGPT plan usage is not enabled for this account; sign in to authorize it")]
     PlanUsageRequired,
+    /// The system keychain cannot store credentials: there is none (a Linux
+    /// session without a Secret Service, a headless or SSH session), it is
+    /// locked, or access was refused. Only an account manager opened on the
+    /// keychain returns it, when opening or when saving new tokens. The crate
+    /// never falls back to the file by itself: the application may open the
+    /// directory with file storage instead, and should tell the person.
+    #[error(
+        "The system keychain is unavailable; unlock it or check that a keychain service is running"
+    )]
+    KeychainUnavailable,
 }

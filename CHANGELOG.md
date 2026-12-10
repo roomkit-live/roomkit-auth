@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Keychain storage, behind the `keychain` feature: `ChatGpt::with_storage` and
+  `Google::with_storage` with `Storage::keychain(service)` keep the tokens in the macOS
+  Keychain, Windows Credential Manager or the Linux Secret Service, and in
+  `accounts.json` only what is not secret. Opening moves a file's tokens into the
+  keychain; a keychain that cannot store an entry is `Error::KeychainUnavailable`, with
+  no fallback to the file. Windows is supported with keychain storage. File storage,
+  still the default, writes the same files as before.
+
 - `MicrosoftEntra`, behind the `microsoft-entra` feature: the identity of a Microsoft
   Entra application for a server process, proved by a client secret or a certificate,
   and a renewed token for its scope, asked as MSAL for Python asks it.

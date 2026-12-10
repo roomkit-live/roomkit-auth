@@ -74,13 +74,13 @@ impl Exchange {
             subject: claims.sub,
             email: claims.email.filter(|email| http::text(email, 320)),
             revision: uuid::Uuid::new_v4().to_string(),
-            tokens: Some(Tokens {
-                access: grant.access_token,
-                refresh: grant.refresh_token.ok_or(Error::Protocol)?,
-                id: id_token,
-                expires_at: now()?.saturating_add(grant.expires_in),
-                scopes: scopes(&grant.scope.ok_or(Error::Protocol)?),
-            }),
+            tokens: Some(Tokens::new(
+                grant.access_token,
+                grant.refresh_token.ok_or(Error::Protocol)?,
+                id_token,
+                now()?.saturating_add(grant.expires_in),
+                scopes(&grant.scope.ok_or(Error::Protocol)?),
+            )),
         })
     }
 }

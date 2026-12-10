@@ -96,8 +96,9 @@ It does not fit:
 
 - **a paid or remotely hosted application:** OpenAI asks you to complete its
   [interest form](https://openai.com/form/sign-in-with-chatgpt-interest/) first;
-- **Windows:** `ChatGpt::new` returns `Error::Storage`. Linux and macOS are the
-  supported platforms.
+- **Windows with file storage:** `ChatGpt::new` returns `Error::Storage`, because
+  the crate cannot check there who may read the directory. Keychain storage works
+  on Windows: see [Storage](#storage).
 
 ## Install
 
@@ -107,6 +108,8 @@ cargo add tokio --features macros,rt
 ```
 
 This needs Rust 1.92 or newer and a C compiler for the cryptography libraries.
+For [keychain storage](#storage), add the `keychain` feature
+(`cargo add roomkit-auth --features keychain`).
 
 ## Quick start
 
@@ -229,6 +232,7 @@ limit, and what to do about each.
 | Call | What it does |
 | --- | --- |
 | `ChatGpt::new(directory, app_name)` | Opens the private directory, creating it if needed. No network access. |
+| `ChatGpt::with_storage(directory, app_name, storage)` | The same, keeping tokens where `storage` says: see [Storage](#storage). |
 | `accounts()` | Lists saved accounts, including signed-out ones. Never returns tokens. |
 | `sign_in(None)` | Adds an account through the browser, or updates it if that registration is already saved. |
 | `sign_in(Some(id))` | Signs in again to a saved account. If it lacks plan usage, OpenAI asks the person to approve again. |
@@ -270,20 +274,88 @@ arm.
 | `Timeout` | The sign-in was not finished within ten minutes. | Offer a new attempt. |
 | `Cancelled` | The account changed during the sign-in: it was removed or signed out, or its token was renewed. | Offer a new attempt. |
 | `AccountLimit` | The directory holds 64 accounts, so `sign_in(None)` is refused. | `sign_in(Some(id))` for a saved account, or `remove_account` to free a place. Signing out does not free one. |
-| `Storage` | The directory or a file in it is open to group or others, is a symlink, is corrupt or cannot be written, or the platform is not supported. | Check the modes (`0700` directory, `0600` files) and that `accounts.json` comes from this crate. |
+| `Storage` | The directory or a file in it is open to group or others, is a symlink, is corrupt or cannot be written, or file storage was chosen on Windows. | Check the modes (`0700` directory, `0600` files) and that `accounts.json` comes from this crate. |
 | `Busy` | Another task or process held the credential lock for 30 seconds. | Try again. |
 | `Network` | The service could not be reached, or the local listener could not start. | Try again later. |
 | `Http(status)` | The service refused the request. | Try again later after a 5xx or a 429. After another 4xx, do not repeat the same request. |
 | `Protocol` | The service answered in an unexpected way. | Try again later. |
 | `Configuration` | The application name is empty, over 100 bytes or contains control characters, or the system setup is invalid. | Fix the configuration. |
+| `KeychainUnavailable` | With keychain storage: no keychain can store an entry (no Secret Service, an SSH session), it is locked, or access was refused. | Ask the person to unlock it, or open the directory with file storage and tell them. |
+
+## Storage
+
+An account manager keeps its accounts in `accounts.json`, in the directory you
+choose, next to the lock file `accounts.lock`. Where the tokens go is chosen when
+it is opened:
+
+- **File, the default** (`ChatGpt::new`, or `Storage::File`): the tokens are in
+  `accounts.json` with the rest, unencrypted. Unix only.
+- **System keychain**, with the `keychain` feature:
+  `ChatGpt::with_storage(directory, app_name, Storage::keychain("com.example.app"))`,
+  and `Google::with_storage` likewise. The tokens go to the macOS Keychain,
+  Windows Credential Manager or the Secret Service on Linux, under the service
+  name you give, such as your application's reverse-DNS identifier.
+
+On the keychain, `accounts.json` keeps only what is not secret: each account's ID,
+email, issuer, subject, the client ID OpenAI issued, its revision, the tokens'
+expiry and scopes, and where the keychain holds them. `accounts()` reads it alone,
+without the keychain. The lock stays too: OpenAI replaces the refresh token on
+every renewal, so processes must still take turns to renew one.
+
+**Entries.** Each account's access, refresh and ID tokens are entries named
+`roomkit-auth:<host>:<generation>:<access|refresh|id>:<n>` under your service. The
+host is the directory's own random ID, so two directories on one service never
+share an entry. Windows Credential Manager holds at most 2560 bytes per entry and
+an ID token can be longer, so each token is split into entries of 2048 bytes,
+whose count the file records. New tokens go to a new generation; the file then
+names it, and the previous generation is deleted after. The file therefore always
+names complete entries: a crash at any point leaves the account usable, at worst
+with an unnamed generation left behind in the keychain.
+
+**Opening.** Opening on the keychain writes and deletes an entry to check that the
+keychain works. If `accounts.json` still holds tokens from file storage, it moves
+them into the keychain and rewrites the file without them, under the lock. The
+reverse is never automatic: file storage cannot reach the keychain, and reads an
+account whose tokens are there as signed out, leaving its entries named. Open a
+directory with one storage only.
+
+**No fallback.** When no keychain can store an entry, opening returns
+`Error::KeychainUnavailable` and moves no token. The crate never falls back to the
+file by itself: your application may open the directory with `Storage::File`
+instead, and should tell the person their tokens are then kept in a file.
+
+**Missing entries.** Entries that are missing or cannot be read, for example
+deleted by the person or refused at a prompt, make `access_token` return
+`SignInRequired`. `accounts()`, which reads the file alone, still lists the account
+as connected until it signs in again or out. `sign_out` then returns
+`SignOut::LocalOnly`, since revoking the grant needs its refresh token.
+
+**Blocking.** Keychain calls block, and macOS may ask the person to allow access,
+for instance after your application's code signature changes. Opening makes them
+on the calling thread, so open the manager at startup or on a blocking thread.
+The other methods make them on Tokio's blocking pool, never on the async executor.
+
+**Platforms.**
+
+- macOS: the login keychain. It may be locked in an SSH session, which gives
+  `KeychainUnavailable`.
+- Windows: Credential Manager. File storage stays refused there, because the crate
+  cannot read the directory's access list; keychain storage takes the directory
+  without checking it. Keep the directory in the user's profile, such as under
+  `%LOCALAPPDATA%`, whose inherited access list keeps other users out: the file
+  holds no token, but it names the accounts.
+- Linux and the BSDs: the Secret Service (GNOME Keyring, KWallet, KeePassXC), over
+  D-Bus without libdbus. A headless or SSH session usually has none, which gives
+  `KeychainUnavailable`.
 
 ## Credentials and security
 
-Credentials are stored **unencrypted** in `accounts.json`, in the directory you
-choose, next to the lock file `accounts.lock`. The crate creates the directory with
-mode `0700` and its files with mode `0600`. It refuses symlinks, and any directory
-or file whose mode gives group or others access; it checks the mode, not the owner.
-Writes are atomic, and processes sharing a directory take turns through the lock.
+With file storage, credentials are stored **unencrypted** in `accounts.json`; with
+keychain storage, the tokens are in the keychain and the file holds none. On Unix,
+in either case, the crate creates the directory with mode `0700` and its files with
+mode `0600`. It refuses symlinks, and any directory or file whose mode gives group
+or others access; it checks the mode, not the owner. Writes are atomic, and
+processes sharing a directory take turns through the lock.
 
 - Keep the directory out of projects, source control, logs and shared backups.
 - Keep the `SignIn::url` address out of logs. It holds no token, but anyone who

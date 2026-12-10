@@ -20,6 +20,7 @@ use std::{
 };
 
 mod google;
+mod keychain;
 mod remote;
 
 const SCOPE: &str = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
@@ -58,6 +59,13 @@ impl Drop for Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::open(|path| ChatGpt::new(path, "Example App")).await
+    }
+    /// A manager whose keychain is this vault.
+    async fn on(vault: Arc<dyn vault::Vault>) -> Self {
+        Self::open(|path| ChatGpt::open(path, "Example App".into(), Some(vault))).await
+    }
+    async fn open(manager: impl FnOnce(&std::path::Path) -> Result<ChatGpt, Error>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let issuer = format!("http://{}", listener.local_addr().unwrap());
@@ -97,7 +105,7 @@ impl Fixture {
         let server = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
-        let mut auth = ChatGpt::new(directory.path().join("auth"), "Example App").unwrap();
+        let mut auth = manager(&directory.path().join("auth")).unwrap();
         let inner = Arc::get_mut(&mut auth.inner).unwrap();
         inner.http.issuer = issuer.clone();
         inner.http.resource = format!("{issuer}/v1");
@@ -189,7 +197,7 @@ impl Fixture {
             .collect()
     }
     async fn expire(&self, id: &str) {
-        let _lease = self.auth.inner.store.lock().await.unwrap();
+        let lease = self.auth.inner.store.lock().await.unwrap();
         let mut data = self.auth.inner.store.read().unwrap();
         data.accounts
             .get_mut(id)
@@ -198,7 +206,7 @@ impl Fixture {
             .as_mut()
             .unwrap()
             .expires_at = 1;
-        self.auth.inner.store.write(&data).unwrap();
+        self.auth.inner.store.write(&lease, &data).await.unwrap();
     }
 }
 async fn discovery(State(peer): State<Peer>) -> Json<Value> {
@@ -386,7 +394,7 @@ async fn independent_managers_serialize_refresh_and_atomically_keep_rotating_cre
     assert_eq!(f.peer.refreshes.load(Ordering::SeqCst), 1);
     let data = f.auth.inner.store.read().unwrap();
     let tokens = data.accounts[&account.id].tokens.as_ref().unwrap();
-    assert_eq!(tokens.refresh.expose_secret(), "refresh-rotated");
+    assert_eq!(tokens.refresh().unwrap().expose_secret(), "refresh-rotated");
     assert!(tokens.plan_usage());
 }
 
@@ -607,7 +615,8 @@ async fn a_refresh_scope_downgrade_is_persisted_without_returning_access() {
             .tokens
             .as_ref()
             .unwrap()
-            .refresh
+            .refresh()
+            .unwrap()
             .expose_secret(),
         "refresh-rotated"
     );
@@ -642,7 +651,8 @@ async fn a_signing_key_outage_leaves_the_refresh_token_unspent() {
             .tokens
             .as_ref()
             .unwrap()
-            .refresh
+            .refresh()
+            .unwrap()
             .expose_secret(),
         "refresh-rotated"
     );
@@ -909,4 +919,34 @@ async fn enabling_plan_usage_after_declining_it_asks_for_consent_again() {
     assert!(!query.contains_key("prompt"));
     let (_pending, query) = f.start(None).await;
     assert!(!query.contains_key("prompt"));
+}
+#[tokio::test]
+async fn a_file_mode_store_is_rewritten_byte_for_byte() {
+    let f = Fixture::new().await;
+    let path = f._directory.path().join("auth/accounts.json");
+    let stored = format!(
+        concat!(
+            r#"{{"version":1,"host":"urn:uuid:9a1c5a0e-5d1b-4e2a-8c3f-0d6f2b7e4a11","accounts":{{"#,
+            r#""local-id":{{"id":"local-id","client_id":"issued-client","issuer":"{issuer}","#,
+            r#""subject":"account-one","email":"person@example.test","revision":"first","#,
+            r#""tokens":{{"access":"stored-access","refresh":"stored-refresh","id":"stored-id","#,
+            r#""expires_at":{expires},"scopes":["openid","resource.invoke","chatgpt.tokens.use.direct"]}}}},"#,
+            r#""signed-out":{{"id":"signed-out","client_id":"other-client","issuer":"{issuer}","#,
+            r#""subject":"account-two","email":null,"revision":"second","tokens":null}}}}}}"#,
+        ),
+        issuer = f.peer.issuer,
+        expires = now().unwrap() + 3600,
+    );
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    std::io::Write::write_all(&mut options.open(&path).unwrap(), stored.as_bytes()).unwrap();
+    assert_eq!(f.auth.accounts().unwrap().len(), 2);
+    // Starting a sign-in reads the file and writes it back.
+    f.auth.sign_in(Some("local-id")).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), stored);
 }

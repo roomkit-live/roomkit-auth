@@ -32,6 +32,10 @@ google-cloud = ["dep:ring", "dep:rustls-pki-types", "reqwest/form"]
 # Entra's client credentials: a client secret, or a certificate's signed
 # assertion, as MSAL asks them. Signed with ring.
 microsoft-entra = ["dep:ring", "dep:rustls-pki-types"]
+# Account tokens in the system keychain rather than in `accounts.json`: the
+# macOS Keychain, Windows Credential Manager, or the Secret Service of Linux
+# and the BSDs. Only those native stores: never keyring's mock.
+keychain = ["accounts", "dep:keyring"]
 
 [dependencies]
 base64 = "0.23"
@@ -54,6 +58,22 @@ url = "2.5.9"
 uuid = { version = "1", features = ["v4"], optional = true }
 webpki-roots = "1"
 zeroize = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", optional = true, default-features = false, features = ["apple-native"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", optional = true, default-features = false, features = ["windows-native"] }
+
+# The Secret Service over zbus, in Rust: no libdbus to build against, an
+# executor thread of its own (async-io) so that no runtime is required, and
+# Rust cryptography for the session.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
+keyring = { version = "3.6", optional = true, default-features = false, features = [
+    "async-secret-service",
+    "async-io",
+    "crypto-rust",
+] }
 
 [[example]]
 name = "sign_in"

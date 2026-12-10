@@ -31,6 +31,8 @@ mod store;
     feature = "microsoft-entra"
 ))]
 mod tls;
+#[cfg(feature = "accounts")]
+mod vault;
 
 #[cfg(feature = "accounts")]
 use jsonwebtoken::jwk::JwkSet;
@@ -57,6 +59,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::{path::Path, sync::Arc};
 #[cfg(feature = "accounts")]
 use store::{Record, Store, Tokens};
+#[cfg(feature = "accounts")]
+use vault::Vault;
 
 /// Trusted inference root. Never forward these tokens to a configurable URL.
 #[cfg(feature = "accounts")]
@@ -94,6 +98,68 @@ pub enum SignOut {
     LocalOnly,
 }
 #[cfg(feature = "accounts")]
+/// Where an account manager keeps its accounts' tokens. The directory always
+/// holds the rest, `accounts.json`, and the lock that processes sharing it
+/// take to renew tokens.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Storage {
+    /// Tokens in `accounts.json` with the rest, unencrypted, in a directory
+    /// only its owner can access. Unix only.
+    #[default]
+    File,
+    /// Tokens in the system keychain: the macOS Keychain, Windows Credential
+    /// Manager or the Secret Service on Linux. `accounts.json` keeps what is
+    /// not secret. Needs the `keychain` feature.
+    #[cfg(feature = "keychain")]
+    Keychain {
+        /// The service the keychain files the entries under, such as the
+        /// application's reverse-DNS identifier: up to 256 bytes, no control
+        /// characters.
+        service: String,
+    },
+}
+#[cfg(feature = "accounts")]
+impl Storage {
+    /// Keep tokens in the system keychain, under the application's service
+    /// name.
+    ///
+    /// ```no_run
+    /// use roomkit_auth::{ChatGpt, Error, Storage};
+    ///
+    /// # fn main() -> Result<(), Error> {
+    /// let storage = Storage::keychain("com.example.app");
+    /// let auth = match ChatGpt::with_storage("/path/to/app-state/auth", "Example App", storage) {
+    ///     // No fallback happens by itself: choosing the file is the application's call.
+    ///     Err(Error::KeychainUnavailable) => {
+    ///         eprintln!("No keychain: credentials are kept in the authentication directory");
+    ///         ChatGpt::new("/path/to/app-state/auth", "Example App")?
+    ///     }
+    ///     other => other?,
+    /// };
+    /// # let _ = auth;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "keychain")]
+    pub fn keychain(service: impl Into<String>) -> Self {
+        Self::Keychain {
+            service: service.into(),
+        }
+    }
+    fn vault(&self) -> Result<Option<Arc<dyn Vault>>, Error> {
+        match self {
+            Self::File => Ok(None),
+            #[cfg(feature = "keychain")]
+            Self::Keychain { service } if http::text(service, 256) => {
+                Ok(Some(Arc::new(vault::Keyring::new(service.clone()))))
+            }
+            #[cfg(feature = "keychain")]
+            Self::Keychain { .. } => Err(Error::Configuration),
+        }
+    }
+}
+#[cfg(feature = "accounts")]
 /// Account manager. Processes sharing a directory serialize token rotation.
 #[derive(Clone, Debug)]
 pub struct ChatGpt {
@@ -110,15 +176,40 @@ struct Inner {
 #[cfg(feature = "accounts")]
 impl ChatGpt {
     /// Open private storage without network access or implicit sign-in.
+    /// Tokens are kept in the directory, as [`Storage::File`].
     pub fn new(directory: impl AsRef<Path>, app_name: impl Into<String>) -> Result<Self, Error> {
+        Self::with_storage(directory, app_name, Storage::File)
+    }
+    /// Open private storage like [`ChatGpt::new`], keeping tokens where
+    /// `storage` says.
+    ///
+    /// On the keychain, opening checks that it can store an entry, and moves
+    /// into it the tokens `accounts.json` still holds from file storage,
+    /// under the directory's lock. These calls block, and macOS may ask the
+    /// person to allow access, so open the manager at startup or on a blocking
+    /// thread, not on an async executor. When no keychain can store an entry,
+    /// this returns [`Error::KeychainUnavailable`] and moves no token.
+    pub fn with_storage(
+        directory: impl AsRef<Path>,
+        app_name: impl Into<String>,
+        storage: Storage,
+    ) -> Result<Self, Error> {
         let app_name = app_name.into();
         if !http::text(&app_name, 100) {
             return Err(Error::Configuration);
         }
+        Self::open(directory.as_ref(), app_name, storage.vault()?)
+    }
+    fn open(
+        directory: &Path,
+        app_name: String,
+        vault: Option<Arc<dyn Vault>>,
+    ) -> Result<Self, Error> {
+        let http = http::Http::new()?;
         Ok(Self {
             inner: Arc::new(Inner {
-                store: Store::new(directory.as_ref())?,
-                http: http::Http::new()?,
+                store: Store::new(directory, vault)?,
+                http,
                 app_name,
             }),
         })
@@ -180,19 +271,22 @@ impl ChatGpt {
             .map_err(|_| Error::Cancelled)?
     }
     async fn refresh(&self, account: &str) -> Result<Secret, Error> {
-        let _lease = self.inner.store.lock().await?;
-        let mut data = self.inner.store.read()?;
+        let store = &self.inner.store;
+        let lease = store.lock().await?;
+        let mut data = store.read()?;
         let record = data
             .accounts
             .get_mut(account)
             .ok_or(Error::SignInRequired)?;
-        let old = record.tokens.as_ref().ok_or(Error::SignInRequired)?;
+        let old = record.tokens.as_mut().ok_or(Error::SignInRequired)?;
         if !old.plan_usage() {
             return Err(Error::PlanUsageRequired);
         }
+        store.load(&data.host, old).await?;
         if old.expires_at > now()?.saturating_add(60) {
-            return Ok(old.access.clone());
+            return Ok(old.access()?.clone());
         }
+        let old = record.tokens.as_ref().ok_or(Error::SignInRequired)?;
         // Whatever fails up to here leaves the refresh token unspent.
         let http = &self.inner.http;
         let discovery = http.discovery().await?;
@@ -203,19 +297,19 @@ impl ChatGpt {
             Err(error @ (Error::SignInRequired | Error::Identity)) => {
                 record.tokens = None;
                 record.revision = uuid::Uuid::new_v4().to_string();
-                self.inner.store.write(&data)?;
+                store.write(&lease, &data).await?;
                 return Err(error);
             }
             other => other?,
         };
         let result = if tokens.plan_usage() {
-            Ok(tokens.access.clone())
+            Ok(tokens.access()?.clone())
         } else {
             Err(Error::PlanUsageRequired)
         };
         record.tokens = Some(tokens);
         record.revision = uuid::Uuid::new_v4().to_string();
-        self.inner.store.write(&data)?;
+        store.write(&lease, &data).await?;
         result
     }
     /// Spend the refresh token. The service rotates it on use, so the caller
@@ -229,13 +323,14 @@ impl ChatGpt {
         keys: &JwkSet,
     ) -> Result<Tokens, Error> {
         let http = &self.inner.http;
+        let (refresh, id) = (old.refresh()?, old.id()?);
         let grant = http
             .grant(
                 discovery,
                 &[
                     ("grant_type", "refresh_token"),
                     ("client_id", &record.client_id),
-                    ("refresh_token", old.refresh.expose_secret()),
+                    ("refresh_token", refresh.expose_secret()),
                     ("resource", &http.resource),
                 ],
             )
@@ -246,36 +341,32 @@ impl ChatGpt {
                 return Err(Error::Identity);
             }
         }
-        Ok(Tokens {
-            access: grant.access_token,
-            refresh: grant.refresh_token.unwrap_or_else(|| old.refresh.clone()),
-            id: grant.id_token.unwrap_or_else(|| old.id.clone()),
-            expires_at: now()?.saturating_add(grant.expires_in),
-            scopes: grant
+        Ok(Tokens::new(
+            grant.access_token,
+            grant.refresh_token.unwrap_or_else(|| refresh.clone()),
+            grant.id_token.unwrap_or_else(|| id.clone()),
+            now()?.saturating_add(grant.expires_in),
+            grant
                 .scope
                 .map(|s| scopes(&s))
                 .unwrap_or_else(|| old.scopes.clone()),
-        })
+        ))
     }
     async fn revoke(&self, account: &str, forget: bool) -> Result<SignOut, Error> {
-        let _lease = self.inner.store.lock().await?;
-        let mut data = self.inner.store.read()?;
+        let store = &self.inner.store;
+        let lease = store.lock().await?;
+        let mut data = store.read()?;
         let record = data
             .accounts
             .get_mut(account)
             .ok_or(Error::SignInRequired)?;
-        let result = if let Some(tokens) = &record.tokens {
-            match self.inner.http.discovery().await {
-                Ok(discovery) => {
-                    self.inner
-                        .http
-                        .revoke(&discovery, &record.client_id, &tokens.refresh)
-                        .await
-                }
+        let result = match record.tokens.as_mut() {
+            Some(tokens) => match store.load(&data.host, tokens).await {
+                Ok(()) => self.revoke_grant(&record.client_id, tokens).await,
+                // Without its refresh token, the grant cannot be revoked here.
                 Err(error) => Err(error),
-            }
-        } else {
-            Ok(())
+            },
+            None => Ok(()),
         };
         if forget {
             data.accounts.remove(account);
@@ -283,12 +374,19 @@ impl ChatGpt {
             record.tokens = None;
             record.revision = uuid::Uuid::new_v4().to_string();
         }
-        self.inner.store.write(&data)?;
+        store.write(&lease, &data).await?;
         Ok(if result.is_ok() {
             SignOut::Revoked
         } else {
             SignOut::LocalOnly
         })
+    }
+    async fn revoke_grant(&self, client_id: &str, tokens: &Tokens) -> Result<(), Error> {
+        let discovery = self.inner.http.discovery().await?;
+        self.inner
+            .http
+            .revoke(&discovery, client_id, tokens.refresh()?)
+            .await
     }
 }
 #[cfg(feature = "accounts")]

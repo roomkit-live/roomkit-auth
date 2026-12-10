@@ -2,10 +2,11 @@
 mod signin;
 
 use crate::{
-    Error, Secret, SignIn, SignOut,
+    Error, Secret, SignIn, SignOut, Storage,
     http::{Discovery, Http, text},
     now, scopes,
     store::{Record, Store, Tokens},
+    vault::Vault,
 };
 use std::{path::Path, sync::Arc};
 
@@ -50,21 +51,50 @@ struct Inner {
 impl Google {
     /// Open the private `google` subdirectory of the application's auth directory.
     /// Supply the credentials of the application's registered Google desktop client.
-    /// Opening the manager makes no network requests.
+    /// Opening the manager makes no network requests. Tokens are kept in the
+    /// subdirectory, as [`Storage::File`].
     pub fn new(
         directory: impl AsRef<Path>,
         client_id: impl Into<String>,
         client_secret: impl Into<String>,
+    ) -> Result<Self, Error> {
+        Self::with_storage(directory, client_id, client_secret, Storage::File)
+    }
+
+    /// Open the `google` subdirectory like [`Google::new`], keeping tokens
+    /// where `storage` says. On the keychain, opening blocks, may ask for
+    /// access and moves tokens out of the file, as
+    /// [`ChatGpt::with_storage`](crate::ChatGpt::with_storage) describes; its
+    /// entries are apart from those of a ChatGPT manager on the same service.
+    pub fn with_storage(
+        directory: impl AsRef<Path>,
+        client_id: impl Into<String>,
+        client_secret: impl Into<String>,
+        storage: Storage,
     ) -> Result<Self, Error> {
         let client_id = client_id.into();
         let client_secret = Secret(client_secret.into());
         if !text(&client_id, 256) || !text(client_secret.expose_secret(), 1024) {
             return Err(Error::Configuration);
         }
+        Self::open(
+            directory.as_ref(),
+            client_id,
+            client_secret,
+            storage.vault()?,
+        )
+    }
+
+    pub(crate) fn open(
+        directory: &Path,
+        client_id: String,
+        client_secret: Secret,
+        vault: Option<Arc<dyn Vault>>,
+    ) -> Result<Self, Error> {
         let mut http = Http::new()?;
         http.issuer = ISSUER.into();
         Ok(Self(Arc::new(Inner {
-            store: Store::new(&directory.as_ref().join("google"))?,
+            store: Store::new(&directory.join("google"), vault)?,
             http,
             client_id,
             client_secret,
@@ -112,21 +142,23 @@ impl Google {
     }
 
     async fn refresh(&self, id: &str) -> Result<Secret, Error> {
-        let _lease = self.0.store.lock().await?;
-        let mut data = self.0.store.read()?;
+        let store = &self.0.store;
+        let lease = store.lock().await?;
+        let mut data = store.read()?;
         let record = data
             .accounts
             .get_mut(id)
             .filter(|r| self.owns(r))
             .ok_or(Error::SignInRequired)?;
-        let old = record.tokens.as_ref().ok_or(Error::SignInRequired)?;
+        let old = record.tokens.as_mut().ok_or(Error::SignInRequired)?;
+        store.load(&data.host, old).await?;
         if old.expires_at > now()?.saturating_add(60) {
-            return Ok(old.access.clone());
+            return Ok(old.access()?.clone());
         }
         let result = self.rotate(old, &record.subject).await;
         let access = match result {
             Ok(tokens) => {
-                let access = tokens.access.clone();
+                let access = tokens.access()?.clone();
                 record.tokens = Some(tokens);
                 Ok(access)
             }
@@ -137,12 +169,13 @@ impl Google {
             Err(e) => return Err(e),
         };
         record.revision = uuid::Uuid::new_v4().to_string();
-        self.0.store.write(&data)?;
+        store.write(&lease, &data).await?;
         access
     }
 
     async fn rotate(&self, old: &Tokens, subject: &str) -> Result<Tokens, Error> {
         let inner = &self.0;
+        let (refresh, id) = (old.refresh()?, old.id()?);
         let keys = inner.http.keys(&inner.endpoints).await?;
         let grant = inner
             .http
@@ -152,7 +185,7 @@ impl Google {
                     ("grant_type", "refresh_token"),
                     ("client_id", &inner.client_id),
                     ("client_secret", inner.client_secret.expose_secret()),
-                    ("refresh_token", old.refresh.expose_secret()),
+                    ("refresh_token", refresh.expose_secret()),
                 ],
             )
             .await?;
@@ -166,13 +199,13 @@ impl Google {
             .map(|s| scopes(&s))
             .unwrap_or_else(|| old.scopes.clone());
         check_scope(&scopes)?;
-        Ok(Tokens {
-            access: grant.access_token,
-            refresh: grant.refresh_token.unwrap_or_else(|| old.refresh.clone()),
-            id: grant.id_token.unwrap_or_else(|| old.id.clone()),
-            expires_at: now()?.saturating_add(grant.expires_in),
+        Ok(Tokens::new(
+            grant.access_token,
+            grant.refresh_token.unwrap_or_else(|| refresh.clone()),
+            grant.id_token.unwrap_or_else(|| id.clone()),
+            now()?.saturating_add(grant.expires_in),
             scopes,
-        })
+        ))
     }
 
     /// Revoke the grant at Google and clear local tokens even if revocation
@@ -197,23 +230,20 @@ impl Google {
 
     async fn disconnect(&self, id: &str, remove: bool) -> Result<SignOut, Error> {
         let inner = &self.0;
-        let _lease = inner.store.lock().await?;
+        let lease = inner.store.lock().await?;
         let mut data = inner.store.read()?;
         let record = data
             .accounts
             .get_mut(id)
             .filter(|r| self.owns(r))
             .ok_or(Error::SignInRequired)?;
-        let result = if let Some(tokens) = &record.tokens {
-            inner
-                .http
-                .revoke_fields(
-                    &inner.endpoints,
-                    &[("token", tokens.refresh.expose_secret())],
-                )
-                .await
-        } else {
-            Ok(())
+        let result = match record.tokens.as_mut() {
+            Some(tokens) => match inner.store.load(&data.host, tokens).await {
+                Ok(()) => self.revoke_grant(tokens).await,
+                // Without its refresh token, the grant cannot be revoked here.
+                Err(error) => Err(error),
+            },
+            None => Ok(()),
         };
         if remove {
             data.accounts.remove(id);
@@ -221,12 +251,23 @@ impl Google {
             record.tokens = None;
             record.revision = uuid::Uuid::new_v4().to_string();
         }
-        inner.store.write(&data)?;
+        inner.store.write(&lease, &data).await?;
         Ok(if result.is_ok() {
             SignOut::Revoked
         } else {
             SignOut::LocalOnly
         })
+    }
+
+    async fn revoke_grant(&self, tokens: &Tokens) -> Result<(), Error> {
+        let inner = &self.0;
+        inner
+            .http
+            .revoke_fields(
+                &inner.endpoints,
+                &[("token", tokens.refresh()?.expose_secret())],
+            )
+            .await
     }
 }
 
@@ -241,10 +282,19 @@ fn check_scope(granted: &[String]) -> Result<(), Error> {
 #[cfg(test)]
 impl Google {
     pub(crate) fn fixture(directory: &Path, issuer: &str) -> Result<Self, Error> {
-        let mut google = Self::new(
+        Self::fixture_on(directory, issuer, None)
+    }
+
+    pub(crate) fn fixture_on(
+        directory: &Path,
+        issuer: &str,
+        vault: Option<Arc<dyn Vault>>,
+    ) -> Result<Self, Error> {
+        let mut google = Self::open(
             directory,
-            "fixture-google-client",
-            "fixture-installed-client",
+            "fixture-google-client".into(),
+            Secret("fixture-installed-client".into()),
+            vault,
         )?;
         let inner = Arc::get_mut(&mut google.0).ok_or(Error::Configuration)?;
         inner.http.issuer = issuer.into();

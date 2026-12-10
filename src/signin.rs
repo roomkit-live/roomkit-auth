@@ -169,7 +169,11 @@ fn hints(authorization: &mut url::Url, exchange: &Exchange) {
     let mut query = authorization.query_pairs_mut();
     if let Some(record) = &exchange.existing {
         if let Some(tokens) = &record.tokens {
-            query.append_pair("id_token_hint", tokens.id.expose_secret());
+            // Secrets the keychain did not give back leave no hint: the person
+            // picks the account in the browser.
+            if let Ok(id) = tokens.id() {
+                query.append_pair("id_token_hint", id.expose_secret());
+            }
             // A returning sign-in shows no consent screen, so a person who
             // declined plan usage could otherwise never grant it.
             if !tokens.plan_usage() {
@@ -188,15 +192,20 @@ async fn registration(
     auth: &ChatGpt,
     account: Option<&str>,
 ) -> Result<(String, Option<Record>), Error> {
-    let _lease = auth.inner.store.lock().await?;
-    let data = auth.inner.store.read()?;
-    let existing = account
+    let store = &auth.inner.store;
+    let lease = store.lock().await?;
+    let data = store.read()?;
+    let mut existing = account
         .map(|id| data.accounts.get(id).cloned().ok_or(Error::SignInRequired))
         .transpose()?;
     if existing.is_none() && data.accounts.len() >= MAX_ACCOUNTS {
         return Err(Error::AccountLimit);
     }
-    auth.inner.store.write(&data)?;
+    if let Some(tokens) = existing.as_mut().and_then(|r| r.tokens.as_mut()) {
+        // Only for the ID token hint, which may go missing.
+        let _ = store.load(&data.host, tokens).await;
+    }
+    store.write(&lease, &data).await?;
     Ok((data.host, existing))
 }
 
@@ -223,7 +232,7 @@ pub(crate) async fn save(
     existing: Option<&Record>,
     record: Record,
 ) -> Result<Record, Error> {
-    let _lease = store.lock().await?;
+    let lease = store.lock().await?;
     let mut data = store.read()?;
     let record = match existing {
         Some(old) => {
@@ -236,7 +245,7 @@ pub(crate) async fn save(
         None => data.place(record)?,
     };
     data.accounts.insert(record.id.clone(), record.clone());
-    store.write(&data)?;
+    store.write(&lease, &data).await?;
     Ok(record)
 }
 

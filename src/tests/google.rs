@@ -1,8 +1,12 @@
 use super::*;
 
-const CLOUD: &str = "https://www.googleapis.com/auth/cloud-platform";
+pub(super) const CLOUD: &str = "https://www.googleapis.com/auth/cloud-platform";
 
-async fn consent(f: &Fixture, google: &Google, id: Option<&str>) -> Result<GoogleAccount, Error> {
+pub(super) async fn consent(
+    f: &Fixture,
+    google: &Google,
+    id: Option<&str>,
+) -> Result<GoogleAccount, Error> {
     let sign_in = google.sign_in(id).await?;
     let remote = sign_in.remote();
     let query: BTreeMap<String, String> = remote.url().query_pairs().into_owned().collect();
@@ -74,7 +78,7 @@ async fn google_refreshes_once_and_revokes_the_rotated_grant() {
     let google = Google::fixture(f._directory.path(), &f.peer.issuer).unwrap();
     f.peer.wire.lock().unwrap().scope = Some(CLOUD.into());
     let id = consent(&f, &google, None).await.unwrap().id;
-    let store = Store::new(&f._directory.path().join("google")).unwrap();
+    let store = Store::new(&f._directory.path().join("google"), None).unwrap();
     let mut data = store.read().unwrap();
     data.accounts
         .get_mut(&id)
@@ -83,7 +87,9 @@ async fn google_refreshes_once_and_revokes_the_rotated_grant() {
         .as_mut()
         .unwrap()
         .expires_at = 1;
-    store.write(&data).unwrap();
+    let lease = store.lock().await.unwrap();
+    store.write(&lease, &data).await.unwrap();
+    drop(lease);
     let (a, b) = tokio::join!(google.access_token(&id), google.access_token(&id));
     assert_eq!(a.unwrap().expose_secret(), "access-rotated");
     assert_eq!(b.unwrap().expose_secret(), "access-rotated");

@@ -15,7 +15,7 @@ pub(super) async fn begin(
     account: Option<&str>,
 ) -> Result<SignIn<GoogleAccount>, Error> {
     let data = auth.0.store.read()?;
-    let existing = account
+    let mut existing = account
         .map(|id| {
             data.accounts
                 .get(id)
@@ -26,6 +26,11 @@ pub(super) async fn begin(
         .transpose()?;
     if existing.is_none() && data.accounts.len() >= MAX_ACCOUNTS {
         return Err(Error::AccountLimit);
+    }
+    if let Some(tokens) = existing.as_mut().and_then(|r| r.tokens.as_mut()) {
+        // Only to keep the refresh token if Google sends no new one; without
+        // the lock, a renewal may have replaced the entries meanwhile.
+        let _ = auth.0.store.load(&data.host, tokens).await;
     }
     let browser = Browser::new("/").await?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(browser.verifier.expose_secret()));
@@ -96,7 +101,7 @@ async fn exchange(
     check_scope(&scopes)?;
     let refresh = grant
         .refresh_token
-        .or_else(|| existing?.tokens.as_ref().map(|t| t.refresh.clone()))
+        .or_else(|| existing?.tokens.as_ref()?.refresh().ok().cloned())
         .ok_or(Error::SignInRequired)?;
     Ok(Record {
         id: existing
@@ -107,12 +112,12 @@ async fn exchange(
         subject: claims.sub,
         email: claims.email.filter(|s| http::text(s, 320)),
         revision: uuid::Uuid::new_v4().to_string(),
-        tokens: Some(Tokens {
-            access: grant.access_token,
+        tokens: Some(Tokens::new(
+            grant.access_token,
             refresh,
-            id: id_token,
-            expires_at: now()?.saturating_add(grant.expires_in),
+            id_token,
+            now()?.saturating_add(grant.expires_in),
             scopes,
-        }),
+        )),
     })
 }
