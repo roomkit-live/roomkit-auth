@@ -233,6 +233,7 @@ asyncio.run(main())
 | Python | Rust |
 | --- | --- |
 | `ChatGpt(directory, app_name)` | `ChatGpt::new`. A relative directory is resolved when opened. |
+| `ChatGpt(directory, app_name, keychain=service)` | `ChatGpt::with_storage` with `Storage::keychain(service)`: tokens in the system keychain. Opening blocks (it probes the keychain): open at startup or off the event loop. |
 | `accounts() -> list[Account]` | `accounts()`. `Account` is a frozen dataclass: `id`, `email`, `connected`, `plan_usage`. |
 | `await sign_in(account=None) -> SignIn` | `sign_in` |
 | `SignIn.url`, `SignIn.remote_url` | `url()`, `remote().url()` |
@@ -263,6 +264,7 @@ Each error is an exception, all of them `AuthError`s with the crate's message:
 | `InvalidCallbackError` | `InvalidCallback` |
 | `ConfigurationError` | `Configuration` |
 | `StorageError` | `Storage` |
+| `KeychainUnavailableError` | `KeychainUnavailable` |
 | `BusyError` | `Busy` |
 | `AccountLimitError` | `AccountLimit` |
 | `NetworkError`, a `ServiceError` | `Network` |

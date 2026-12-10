@@ -12,7 +12,8 @@
 - Python bindings, the `roomkit-auth` package (module `roomkit_auth`, built from
   `bindings/python` with the `accounts` feature only): the ChatGPT sign-in for asyncio
   programs, with an exception per error, type stubs, and a cancelled `wait()` that
-  cancels the sign-in. Not published to PyPI yet.
+  cancels the sign-in. `ChatGpt(..., keychain=service)` keeps the tokens in the
+  system keychain (`KeychainUnavailableError` when it cannot). Not published to PyPI yet.
 
 - `MicrosoftEntra`, behind the `microsoft-entra` feature: the identity of a Microsoft
   Entra application for a server process, proved by a client secret or a certificate,

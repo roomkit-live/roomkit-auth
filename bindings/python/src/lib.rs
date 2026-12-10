@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use pyo3::prelude::*;
 use pyo3::types::PyString;
-use roomkit_auth::{Account, ChatGpt, Error, Model, RemoteSignIn, Secret, SignIn, SignOut};
+use roomkit_auth::{
+    Account, ChatGpt, Error, Model, RemoteSignIn, Secret, SignIn, SignOut, Storage,
+};
 use tokio_util::sync::CancellationToken;
 
 mod errors;
@@ -68,10 +70,24 @@ struct PyChatGpt {
 #[pymethods]
 impl PyChatGpt {
     #[new]
-    fn new(py: Python<'_>, directory: PathBuf, app_name: String) -> PyResult<Self> {
+    #[pyo3(signature = (directory, app_name, keychain=None))]
+    fn new(
+        py: Python<'_>,
+        directory: PathBuf,
+        app_name: String,
+        keychain: Option<String>,
+    ) -> PyResult<Self> {
         fork::ensure_unforked()?;
+        // Opening on the keychain probes it and may move a file's tokens into
+        // it: blocking calls, made without the GIL.
         let auth = py
-            .detach(|| ChatGpt::new(directory, app_name))
+            .detach(|| {
+                let storage = match keychain {
+                    Some(service) => Storage::keychain(service),
+                    None => Storage::File,
+                };
+                ChatGpt::with_storage(directory, app_name, storage)
+            })
             .map_err(to_py)?;
         Ok(Self { auth })
     }

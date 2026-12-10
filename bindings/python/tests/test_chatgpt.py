@@ -71,6 +71,24 @@ def test_a_directory_open_to_others_is_refused(directory: Path) -> None:
         ChatGpt(directory, "Example App")
 
 
+@pytest.mark.parametrize("service", ["", "x" * 257, "Example\nApp"])
+def test_an_invalid_keychain_service_is_refused_before_the_keychain(
+    directory: Path, service: str
+) -> None:
+    with pytest.raises(ConfigurationError):
+        ChatGpt(directory, "Example App", keychain=service)
+
+
+@pytest.mark.skipif(
+    os.environ.get("ROOMKIT_AUTH_REAL_KEYCHAIN") != "1",
+    reason="touches the system keychain: set ROOMKIT_AUTH_REAL_KEYCHAIN=1",
+)
+def test_the_system_keychain_opens_and_keeps_nothing_on_disk(directory: Path) -> None:
+    auth = ChatGpt(directory, "Example App", keychain="roomkit-auth python test")
+    assert auth.accounts() == []
+    assert not (directory / "accounts.json").exists()
+
+
 def test_only_a_loopback_fake_issuer_is_taken(directory: Path) -> None:
     with pytest.raises(ConfigurationError):
         ChatGpt._replaying(directory, "Example App", "https://auth.openai.com")

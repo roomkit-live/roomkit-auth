@@ -56,7 +56,13 @@ class ConfigurationError(AuthError):
 
 class StorageError(AuthError):
     """The directory or a file in it is open to group or others, is a symlink, is corrupt
-    or cannot be written, or the platform is not supported (Windows)."""
+    or cannot be written, or the platform is not supported (Windows, without the keychain)."""
+
+
+class KeychainUnavailableError(AuthError):
+    """The system keychain cannot store an entry (no Secret Service on Linux, a locked or
+    refused keychain): opening on it, or saving new tokens, failed. Nothing falls back to
+    the file; the application may open the file storage instead."""
 
 
 class BusyError(AuthError):

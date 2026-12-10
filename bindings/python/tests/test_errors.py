@@ -18,6 +18,7 @@ EXPECTED = {
     "InvalidCallback": roomkit_auth.InvalidCallbackError,
     "Configuration": roomkit_auth.ConfigurationError,
     "Storage": roomkit_auth.StorageError,
+    "KeychainUnavailable": roomkit_auth.KeychainUnavailableError,
     "Busy": roomkit_auth.BusyError,
     "AccountLimit": roomkit_auth.AccountLimitError,
     "Network": roomkit_auth.NetworkError,

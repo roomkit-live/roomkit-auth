@@ -22,6 +22,7 @@ from ._errors import (
     HttpError,
     IdentityError,
     InvalidCallbackError,
+    KeychainUnavailableError,
     NetworkError,
     PlanUsageRequiredError,
     ProtocolError,
@@ -45,6 +46,7 @@ __all__ = [
     "HttpError",
     "IdentityError",
     "InvalidCallbackError",
+    "KeychainUnavailableError",
     "Model",
     "NetworkError",
     "PlanUsageRequiredError",
@@ -165,19 +167,34 @@ class ChatGpt:
 
     __slots__ = ("_native",)
 
-    def __init__(self, directory: str | os.PathLike[str], app_name: str) -> None:
+    def __init__(
+        self,
+        directory: str | os.PathLike[str],
+        app_name: str,
+        *,
+        keychain: str | None = None,
+    ) -> None:
         """Open the private directory, creating it with mode 0700 if it is missing.
 
         No network access. ``app_name`` is the application's actual name, which people
         see when they approve it. A relative ``directory`` is resolved now, against the
         current working directory.
 
+        With ``keychain``, a service name (the application's), the tokens live in the
+        system keychain (macOS Keychain, Windows Credential Manager, the Linux Secret
+        Service) and the directory keeps only what is not secret and the lock. Opening
+        probes the keychain and moves into it the tokens a file-mode directory still
+        holds; these calls block, so open the manager at startup or off the event loop.
+
         Raises:
             StorageError: the directory is open to group or others, or cannot be made.
             ConfigurationError: the application name is empty, over 100 bytes or holds
-                control characters.
+                control characters, or the keychain service name is empty, over 256 bytes
+                or holds control characters.
+            KeychainUnavailableError: ``keychain`` was given and the system keychain
+                cannot store an entry.
         """
-        self._native = _native._ChatGpt(os.path.abspath(directory), app_name)
+        self._native = _native._ChatGpt(os.path.abspath(directory), app_name, keychain)
 
     @classmethod
     def _replaying(cls, directory: str | os.PathLike[str], app_name: str, origin: str) -> ChatGpt:

@@ -19,6 +19,7 @@ pyo3::import_exception!(roomkit_auth._errors, SignInCancelledError);
 pyo3::import_exception!(roomkit_auth._errors, InvalidCallbackError);
 pyo3::import_exception!(roomkit_auth._errors, ConfigurationError);
 pyo3::import_exception!(roomkit_auth._errors, StorageError);
+pyo3::import_exception!(roomkit_auth._errors, KeychainUnavailableError);
 pyo3::import_exception!(roomkit_auth._errors, BusyError);
 pyo3::import_exception!(roomkit_auth._errors, AccountLimitError);
 pyo3::import_exception!(roomkit_auth._errors, NetworkError);
@@ -40,6 +41,7 @@ pub(crate) fn to_py(error: Error) -> PyErr {
         Error::InvalidCallback => InvalidCallbackError::new_err(message),
         Error::Configuration => ConfigurationError::new_err(message),
         Error::Storage => StorageError::new_err(message),
+        Error::KeychainUnavailable => KeychainUnavailableError::new_err(message),
         Error::Busy => BusyError::new_err(message),
         Error::AccountLimit => AccountLimitError::new_err(message),
         Error::Network => NetworkError::new_err(message),
@@ -78,6 +80,7 @@ pub(crate) fn _error_table(py: Python<'_>) -> Vec<(String, Py<PyAny>)> {
         Error::InvalidCallback,
         Error::Configuration,
         Error::Storage,
+        Error::KeychainUnavailable,
         Error::Busy,
         Error::Network,
         Error::Http(503),
