@@ -8,7 +8,7 @@ description = "Browser-based ChatGPT and Google account authentication for local
 repository = "https://github.com/roomkit-live/roomkit-auth"
 keywords = ["oauth", "chatgpt", "openai", "authentication", "pkce"]
 categories = ["authentication"]
-include = ["src/**", "tests/**", "examples/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
+include = ["/src/**", "/tests/**", "/examples/**", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE"]
 
 [features]
 default = ["accounts"]
