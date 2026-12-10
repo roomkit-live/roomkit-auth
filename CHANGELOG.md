@@ -11,7 +11,7 @@
   BSDs, the feature links libdbus. File storage, still the default, writes the same
   files as before.
 - Python bindings, the `roomkit-auth` package (module `roomkit_auth`, built from
-  `bindings/python` with the `accounts` feature only): the ChatGPT sign-in for asyncio
+  `bindings/python` with the `accounts` and `keychain` features only): the ChatGPT sign-in for asyncio
   programs, with an exception per error, type stubs, and a cancelled `wait()` that
   cancels the sign-in. `ChatGpt(..., keychain=service)` keeps the tokens in the
   system keychain (`KeychainUnavailableError` when it cannot). Not published to PyPI yet.

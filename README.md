@@ -194,8 +194,8 @@ public test signing key.
 
 The `roomkit-auth` Python package, module `roomkit_auth`, wraps the ChatGPT
 sign-in for asyncio programs, on Python 3.12 or newer, on Linux and macOS. Its
-native extension is this crate with the `accounts` feature only, so it holds no
-Google Cloud or Microsoft Entra identity. The package is not on PyPI yet: build
+native extension is this crate with the `accounts` and `keychain` features only, so it
+holds no Google Cloud or Microsoft Entra identity. The package is not on PyPI yet: build
 it from a clone, which needs Rust 1.92 or newer and a C compiler.
 
 ```sh
