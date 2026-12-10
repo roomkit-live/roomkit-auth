@@ -22,7 +22,8 @@ its interface and the model requests.
 
 The crate was written for
 [RoomKit](https://github.com/roomkit-live/roomkit) applications but does not
-depend on RoomKit: it works in any Rust application that uses Tokio.
+depend on RoomKit: it works in any Rust application that uses Tokio. A Python
+package wraps its ChatGPT sign-in for asyncio programs: see [Python](#python).
 
 > **Early development.** The API may change before 1.0. OpenAI's flow also has
 > [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
@@ -186,6 +187,91 @@ To try the flow from a clone of this repository, run
 that does not exist yet. It signs in for real and lists your models. The automated
 tests never contact OpenAI: they use a local fake issuer and a clearly marked,
 public test signing key.
+
+## Python
+
+The `roomkit-auth` Python package, module `roomkit_auth`, wraps the ChatGPT
+sign-in for asyncio programs, on Python 3.12 or newer, on Linux and macOS. Its
+native extension is this crate with the `accounts` feature only, so it holds no
+Google Cloud or Microsoft Entra identity. The package is not on PyPI yet: build
+it from a clone, which needs Rust 1.92 or newer and a C compiler.
+
+```sh
+pip install .
+```
+
+The quick start above, in Python:
+
+```python
+import asyncio
+import webbrowser
+
+import roomkit_auth
+
+
+async def main() -> None:
+    auth = roomkit_auth.ChatGpt("/path/to/app-state/auth", "Example App")
+    saved = next(iter(auth.accounts()), None)
+    if saved and saved.connected and saved.plan_usage:
+        account = saved
+    else:
+        sign_in = await auth.sign_in(saved.id if saved else None)
+        webbrowser.open(sign_in.url)  # or show it, under "Continue with ChatGPT"
+        account = await sign_in.wait()
+
+    for model in await auth.models(account.id):
+        print(f"{model.name} ({model.id})")
+
+    # Before each model request, tool rounds included: it renews the token.
+    token = await auth.access_token(account.id)
+    print(f"Token ready, {len(token)} characters, for {roomkit_auth.CHATGPT_API_ROOT}")
+
+
+asyncio.run(main())
+```
+
+| Python | Rust |
+| --- | --- |
+| `ChatGpt(directory, app_name)` | `ChatGpt::new`. A relative directory is resolved when opened. |
+| `accounts() -> list[Account]` | `accounts()`. `Account` is a frozen dataclass: `id`, `email`, `connected`, `plan_usage`. |
+| `await sign_in(account=None) -> SignIn` | `sign_in` |
+| `SignIn.url`, `SignIn.remote_url` | `url()`, `remote().url()` |
+| `SignIn.submit_callback(url)` | `remote().submit_callback(url)` |
+| `await SignIn.wait() -> Account` | `wait()`, once per sign-in |
+| `SignIn.cancel()` | dropping the `SignIn` |
+| `await access_token(account) -> str` | `access_token(id)` |
+| `await models(account) -> list[Model]` | `models(id)`. `Model` is a frozen dataclass: `id`, `name`. |
+| `await sign_out(account)`, `await remove_account(account)` | the same; `"revoked"` or `"local_only"` |
+
+Cancelling the task that awaits `wait()`, calling `cancel()`, or dropping the
+`SignIn` before `wait()` cancels the sign-in and stops its listener; a renewal
+or a revocation that has started still finishes its storage work. The token is
+the only secret that reaches Python, and Python cannot clear a string's memory:
+keep it for the request, send it to `CHATGPT_API_ROOT` only, and never log it.
+No exception, `repr` or log line of the package holds a token or a URL.
+
+Each error is an exception, all of them `AuthError`s with the crate's message:
+
+| Exception | Crate error |
+| --- | --- |
+| `SignInRequiredError` | `SignInRequired` |
+| `IdentityError`, a `SignInRequiredError` | `Identity` |
+| `PlanUsageRequiredError` | `PlanUsageRequired` |
+| `SignInDeniedError` | `Denied` |
+| `SignInTimeoutError` | `Timeout` |
+| `SignInCancelledError` | `Cancelled` |
+| `InvalidCallbackError` | `InvalidCallback` |
+| `ConfigurationError` | `Configuration` |
+| `StorageError` | `Storage` |
+| `BusyError` | `Busy` |
+| `AccountLimitError` | `AccountLimit` |
+| `NetworkError`, a `ServiceError` | `Network` |
+| `HttpError`, a `ServiceError`, with `status` | `Http(status)` |
+| `ProtocolError`, a `ServiceError` | `Protocol` |
+| `ForkedProcessError` | none: a call in a process forked after its parent's first call |
+
+`make python-check` builds the wheel and tests it installed, against a local fake
+issuer; it needs [uv](https://docs.astral.sh/uv/).
 
 ## How it works
 

@@ -24,6 +24,25 @@ jobs:
       - run: rustup toolchain install 1.92.0 --profile minimal
       - run: make msrv
       - run: cargo package --locked --allow-dirty
+  # The Python bindings: the wheel built, inspected and tested installed.
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: rustup show active-toolchain
+      - run: python -m pip install 'uv>=0.9,<1'
+      - run: make python-check
+      - run: rustup toolchain install 1.92.0 --profile minimal
+      - run: make python-msrv
   dependencies:
     runs-on: ubuntu-latest
     steps:
@@ -31,3 +50,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      # The Python bindings' graph, PyO3 included, against the same policy.
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          manifest-path: bindings/python/Cargo.toml
+          arguments: --all-features --config deny.toml

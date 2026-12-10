@@ -5,3 +5,11 @@ AGENTS.md
 .env*
 *.db*
 __pycache__/
+/bindings/python/target/
+/.venv/
+/dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.py[cod]
+*.so

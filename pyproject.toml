@@ -1,0 +1,49 @@
+[build-system]
+requires = ["maturin>=1.15,<2"]
+build-backend = "maturin"
+
+[project]
+name = "roomkit-auth"
+version = "0.1.0"
+description = "Sign in with ChatGPT for local asyncio applications"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE", "python/roomkit_auth/licenses/native_dependencies.txt"]
+keywords = ["oauth", "chatgpt", "openai", "authentication", "pkce", "asyncio"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Framework :: AsyncIO",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Documentation = "https://github.com/roomkit-live/roomkit-auth#python"
+Changelog = "https://github.com/roomkit-live/roomkit-auth/blob/main/CHANGELOG.md"
+Repository = "https://github.com/roomkit-live/roomkit-auth"
+Issues = "https://github.com/roomkit-live/roomkit-auth/issues"
+
+[tool.maturin]
+manifest-path = "bindings/python/Cargo.toml"
+python-source = "python"
+module-name = "roomkit_auth._native"
+features = ["pyo3/extension-module"]
+exclude = ["docs/**", "AGENTS.md"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+include = ["python/**/*.py", "python/**/*.pyi", "bindings/python/tests/**/*.py", "scripts/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.mypy]
+strict = true
+files = ["python/roomkit_auth"]

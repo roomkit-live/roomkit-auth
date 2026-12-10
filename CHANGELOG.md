@@ -9,6 +9,10 @@
   keychain; a keychain that cannot store an entry is `Error::KeychainUnavailable`, with
   no fallback to the file. Windows is supported with keychain storage. File storage,
   still the default, writes the same files as before.
+- Python bindings, the `roomkit-auth` package (module `roomkit_auth`, built from
+  `bindings/python` with the `accounts` feature only): the ChatGPT sign-in for asyncio
+  programs, with an exception per error, type stubs, and a cancelled `wait()` that
+  cancels the sign-in. Not published to PyPI yet.
 
 - `MicrosoftEntra`, behind the `microsoft-entra` feature: the identity of a Microsoft
   Entra application for a server process, proved by a client secret or a certificate,
