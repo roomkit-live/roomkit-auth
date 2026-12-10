@@ -10,10 +10,11 @@ follows a [Code of Conduct](CODE_OF_CONDUCT.md).
 ## Getting started
 
 You need Rust through [rustup](https://rustup.rs); the repository pins its
-toolchain, and rustup installs it on first use. You also need a C compiler. The
-other checks need the minimum supported toolchain
-(`rustup toolchain install 1.92.0`) and `cargo-deny`
-(`cargo install cargo-deny --locked`).
+toolchain, and rustup installs it on first use. You also need a C compiler and,
+on Linux, libdbus's headers and pkg-config for the `keychain` feature
+(`libdbus-1-dev` and `pkg-config` on Debian and Ubuntu). The other checks need
+the minimum supported toolchain (`rustup toolchain install 1.92.0`) and
+`cargo-deny` (`cargo install cargo-deny --locked`).
 
 ```sh
 git clone https://github.com/roomkit-live/roomkit-auth

@@ -7,8 +7,9 @@
   Keychain, Windows Credential Manager or the Linux Secret Service, and in
   `accounts.json` only what is not secret. Opening moves a file's tokens into the
   keychain; a keychain that cannot store an entry is `Error::KeychainUnavailable`, with
-  no fallback to the file. Windows is supported with keychain storage. File storage,
-  still the default, writes the same files as before.
+  no fallback to the file. Windows is supported with keychain storage. On Linux and the
+  BSDs, the feature links libdbus. File storage, still the default, writes the same
+  files as before.
 - Python bindings, the `roomkit-auth` package (module `roomkit_auth`, built from
   `bindings/python` with the `accounts` feature only): the ChatGPT sign-in for asyncio
   programs, with an exception per error, type stubs, and a cancelled `wait()` that

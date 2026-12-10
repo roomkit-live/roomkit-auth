@@ -21,7 +21,7 @@ pub(crate) trait Vault: fmt::Debug + Send + Sync {
     fn delete(&self, name: &str) -> Result<(), VaultError>;
 }
 
-/// The keychain of the platform, through keyring's native stores.
+/// The keychain of the platform, through keyring-core's native stores.
 #[cfg(feature = "keychain")]
 #[derive(Debug)]
 pub(crate) struct Keyring {
@@ -50,9 +50,11 @@ impl Vault for Keyring {
     }
 }
 
-/// Each entry is built on the platform's own credential type, never through
-/// keyring's default builder: another crate enabling a keyring feature could
-/// turn that into the kernel keyring, which forgets on reboot, or the mock.
+/// Each entry is built from the platform's own store, which this module makes
+/// for the call: never keyring-core's default store. That one is process-wide,
+/// and another crate could set it to the kernel keyring, which forgets on
+/// reboot, or to the mock. A store per call also keeps no connection open (the
+/// Secret Service store's to the session bus) for a forked child to share.
 #[cfg(all(
     feature = "keychain",
     any(
@@ -64,22 +66,29 @@ impl Vault for Keyring {
     )
 ))]
 mod native {
-    use keyring::{Entry, Error};
+    use std::sync::Arc;
+
+    use keyring_core::{CredentialStore, Entry, Error};
     use zeroize::Zeroizing;
 
     use super::VaultError;
 
-    fn entry(service: &str, name: &str) -> Result<Entry, VaultError> {
+    fn store() -> keyring_core::Result<Arc<CredentialStore>> {
+        // The login keychain, as items of the service and account.
         #[cfg(target_os = "macos")]
-        let credential = keyring::macos::MacCredential::new_with_target(None, service, name);
+        let store = apple_native_keyring_store::keychain::Store::new()?;
+        // Generic credentials, targeted `name.service`, which roam with the profile.
         #[cfg(windows)]
-        let credential = keyring::windows::WinCredential::new_with_target(None, service, name);
+        let store = windows_native_keyring_store::Store::new()?;
+        // The default collection; connecting here, to the session bus.
         #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))]
-        let credential =
-            keyring::secret_service::SsCredential::new_with_target(None, service, name);
-        Ok(Entry::new_with_credential(Box::new(
-            credential.map_err(|_| VaultError)?,
-        )))
+        let store = dbus_secret_service_keyring_store::Store::new()?;
+        Ok(store)
+    }
+
+    fn entry(service: &str, name: &str) -> Result<Entry, VaultError> {
+        let store = store().map_err(|_| VaultError)?;
+        Entry::new_in_store(&store, service, name).map_err(|_| VaultError)
     }
 
     pub fn get(service: &str, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {

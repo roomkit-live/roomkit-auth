@@ -25,6 +25,11 @@ pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync"] }
 tokio-util = { version = "0.7", default-features = false }
 
+# The Secret Service's libdbus built from its sources and linked in: the wheel
+# needs no libdbus where it is built nor where it runs.
+[target.'cfg(target_os = "linux")'.dependencies]
+libdbus-sys = { version = "0.2", features = ["vendored"] }
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

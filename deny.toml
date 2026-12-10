@@ -1,3 +1,8 @@
+# Every feature, so that the keychain's stores are audited with the rest: the
+# store of each platform, whatever the host checking it.
+[graph]
+all-features = true
+
 [advisories]
 version = 2
 [licenses]

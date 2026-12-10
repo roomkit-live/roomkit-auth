@@ -20,6 +20,9 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain
+      # The keychain feature's Secret Service store links libdbus.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
       - run: make check
       - run: rustup toolchain install 1.92.0 --profile minimal
       - run: make msrv

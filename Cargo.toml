@@ -34,14 +34,22 @@ google-cloud = ["dep:ring", "dep:rustls-pki-types", "reqwest/form"]
 microsoft-entra = ["dep:ring", "dep:rustls-pki-types"]
 # Account tokens in the system keychain rather than in `accounts.json`: the
 # macOS Keychain, Windows Credential Manager, or the Secret Service of Linux
-# and the BSDs. Only those native stores: never keyring's mock.
-keychain = ["accounts", "dep:keyring"]
+# and the BSDs. Only those native stores, built by the crate: never
+# keyring-core's default store, nor its mock.
+keychain = [
+    "accounts",
+    "dep:keyring-core",
+    "dep:apple-native-keyring-store",
+    "dep:windows-native-keyring-store",
+    "dep:dbus-secret-service-keyring-store",
+]
 
 [dependencies]
 base64 = "0.23"
 fs2 = { version = "0.4", optional = true }
 getrandom = { version = "0.4", optional = true }
 jsonwebtoken = { version = "11", default-features = false, features = ["aws_lc_rs"], optional = true }
+keyring-core = { version = "1", optional = true }
 # rustls with the ring provider and the webpki roots, given to reqwest as a
 # configuration: 0.13 has no ring-backed feature.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
@@ -60,20 +68,16 @@ webpki-roots = "1"
 zeroize = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-keyring = { version = "3.6", optional = true, default-features = false, features = ["apple-native"] }
+apple-native-keyring-store = { version = "1", optional = true, features = ["keychain"] }
 
 [target.'cfg(windows)'.dependencies]
-keyring = { version = "3.6", optional = true, default-features = false, features = ["windows-native"] }
+windows-native-keyring-store = { version = "1", optional = true, default-features = false }
 
-# The Secret Service over zbus, in Rust: no libdbus to build against, an
-# executor thread of its own (async-io) so that no runtime is required, and
-# Rust cryptography for the session.
+# The Secret Service through libdbus, found with pkg-config (libdbus-1-dev on
+# Debian, dbus-devel on Fedora), and Rust cryptography for the session. The
+# stores over zbus 4 and 5 bring unmaintained crates (RUSTSEC-2026-0370 to 0372).
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
-keyring = { version = "3.6", optional = true, default-features = false, features = [
-    "async-secret-service",
-    "async-io",
-    "crypto-rust",
-] }
+dbus-secret-service-keyring-store = { version = "1", optional = true, features = ["crypto-rust"] }
 
 [[example]]
 name = "sign_in"

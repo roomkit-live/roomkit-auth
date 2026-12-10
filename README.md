@@ -110,7 +110,9 @@ cargo add tokio --features macros,rt
 
 This needs Rust 1.92 or newer and a C compiler for the cryptography libraries.
 For [keychain storage](#storage), add the `keychain` feature
-(`cargo add roomkit-auth --features keychain`).
+(`cargo add roomkit-auth --features keychain`). On Linux and the BSDs it links
+libdbus, so building needs its headers and pkg-config: `libdbus-1-dev` and
+`pkg-config` on Debian and Ubuntu, `dbus-devel` on Fedora.
 
 ## Quick start
 
@@ -432,8 +434,8 @@ The other methods make them on Tokio's blocking pool, never on the async executo
   without checking it. Keep the directory in the user's profile, such as under
   `%LOCALAPPDATA%`, whose inherited access list keeps other users out: the file
   holds no token, but it names the accounts.
-- Linux and the BSDs: the Secret Service (GNOME Keyring, KWallet, KeePassXC), over
-  D-Bus without libdbus. A headless or SSH session usually has none, which gives
+- Linux and the BSDs: the Secret Service (GNOME Keyring, KWallet, KeePassXC),
+  through libdbus. A headless or SSH session usually has none, which gives
   `KeychainUnavailable`.
 
 ## Credentials and security
