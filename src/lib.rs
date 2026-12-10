@@ -214,6 +214,21 @@ impl ChatGpt {
             }),
         })
     }
+    /// The account manager as a test drives it: discovery, sign-in, renewals,
+    /// revocations and the model list sent to a fake issuer at `origin`, a
+    /// loopback root URL over plain HTTP, through no proxy, with the API root
+    /// at its `/v1`. The Python bindings' tests run their full sign-in on it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Configuration`] for an origin that is no loopback root URL, or
+    /// a manager already shared by a clone.
+    #[doc(hidden)]
+    pub fn replaying(mut self, origin: &str) -> Result<Self, Error> {
+        let inner = Arc::get_mut(&mut self.inner).ok_or(Error::Configuration)?;
+        inner.http = http::Http::replaying(origin)?;
+        Ok(self)
+    }
     /// List registrations, including disconnected accounts; never returns tokens.
     pub fn accounts(&self) -> Result<Vec<Account>, Error> {
         Ok(self

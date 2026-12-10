@@ -57,17 +57,37 @@ pub(crate) struct Claims {
 impl Http {
     pub fn new() -> Result<Self, Error> {
         Ok(Self {
-            client: reqwest::Client::builder()
-                .tls_backend_preconfigured(tls_config().ok_or(Error::Configuration)?)
-                // Answers come uncompressed whatever reqwest features the
-                // host enables, as the service's limits expect.
-                .no_gzip()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(std::time::Duration::from_secs(20))
-                .build()
-                .map_err(|_| Error::Configuration)?,
+            client: client(false)?,
             issuer: ISSUER.into(),
             resource: RESOURCE.into(),
+        })
+    }
+
+    /// The service as a test drives it: a fake issuer at `origin`, a loopback
+    /// root URL over plain HTTP, reached through no proxy, with the API root
+    /// at its `/v1`.
+    pub fn replaying(origin: &str) -> Result<Self, Error> {
+        let url = url::Url::parse(origin).map_err(|_| Error::Configuration)?;
+        let loopback = match url.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        };
+        if !loopback
+            || url.scheme() != "http"
+            || url.path() != "/"
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(Error::Configuration);
+        }
+        let issuer = url.as_str().trim_end_matches('/').to_owned();
+        Ok(Self {
+            client: client(true)?,
+            resource: format!("{issuer}/v1"),
+            issuer,
         })
     }
 
@@ -288,6 +308,19 @@ impl Http {
         }
         serde_json::from_slice(&body(response, 1_048_576).await?).map_err(|_| Error::Protocol)
     }
+}
+
+/// The client of every request; `direct`, through no proxy.
+fn client(direct: bool) -> Result<reqwest::Client, Error> {
+    let builder = reqwest::Client::builder()
+        .tls_backend_preconfigured(tls_config().ok_or(Error::Configuration)?)
+        // Answers come uncompressed whatever reqwest features the
+        // host enables, as the service's limits expect.
+        .no_gzip()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(20));
+    let builder = if direct { builder.no_proxy() } else { builder };
+    builder.build().map_err(|_| Error::Configuration)
 }
 
 /// OpenAI documents the codes but not the JSON around them, so this reads both

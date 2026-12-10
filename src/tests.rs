@@ -105,10 +105,14 @@ impl Fixture {
         let server = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
-        let mut auth = manager(&directory.path().join("auth")).unwrap();
-        let inner = Arc::get_mut(&mut auth.inner).unwrap();
-        inner.http.issuer = issuer.clone();
-        inner.http.resource = format!("{issuer}/v1");
+        // The seam the Python bindings' tests drive, so that every test here
+        // proves it reaches the fake issuer as the crate's own fields did.
+        let auth = manager(&directory.path().join("auth"))
+            .unwrap()
+            .replaying(&issuer)
+            .unwrap();
+        assert_eq!(auth.inner.http.issuer, issuer);
+        assert_eq!(auth.inner.http.resource, format!("{issuer}/v1"));
         Self {
             _directory: directory,
             server,
@@ -949,4 +953,36 @@ async fn a_file_mode_store_is_rewritten_byte_for_byte() {
     // Starting a sign-in reads the file and writes it back.
     f.auth.sign_in(Some("local-id")).await.unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), stored);
+}
+#[test]
+fn a_fake_issuer_is_only_a_loopback_root_over_plain_http() {
+    let directory = tempfile::tempdir().unwrap();
+    let open = || ChatGpt::new(directory.path().join("auth"), "Example App").unwrap();
+    for origin in [
+        "https://auth.openai.com",
+        "http://example.test:8080",
+        "https://127.0.0.1:8080",
+        "http://127.0.0.1:8080/issuer",
+        "http://127.0.0.1:8080/?next=1",
+        "http://user@127.0.0.1:8080",
+        "127.0.0.1:8080",
+    ] {
+        assert_eq!(open().replaying(origin).unwrap_err(), Error::Configuration);
+    }
+    let shared = open();
+    let _clone = shared.clone();
+    assert_eq!(
+        shared.replaying("http://127.0.0.1:9").unwrap_err(),
+        Error::Configuration
+    );
+    for origin in [
+        "http://127.0.0.1:9",
+        "http://127.0.0.1:9/",
+        "http://[::1]:9",
+    ] {
+        let auth = open().replaying(origin).unwrap();
+        let issuer = origin.trim_end_matches('/');
+        assert_eq!(auth.inner.http.issuer, issuer);
+        assert_eq!(auth.inner.http.resource, format!("{issuer}/v1"));
+    }
 }
