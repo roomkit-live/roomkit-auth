@@ -6,7 +6,6 @@ import asyncio
 import gc
 import json
 import os
-import socket
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -28,12 +27,24 @@ async def closes(url: str) -> bool:
     """Whether the listener behind url stops accepting within two seconds."""
     parts = urlsplit(url)
     assert parts.hostname == "127.0.0.1" and parts.port is not None
-    for _ in range(100):
+    deadline = asyncio.get_running_loop().time() + 2
+    while asyncio.get_running_loop().time() < deadline:
         try:
-            with socket.create_connection((parts.hostname, parts.port), timeout=1):
-                pass
+            _, writer = await asyncio.wait_for(
+                asyncio.open_connection(parts.hostname, parts.port), timeout=0.1
+            )
         except ConnectionRefusedError:
             return True
+        except (ConnectionResetError, TimeoutError):
+            # Shutdown can race a connect. Only a refused connection proves
+            # the port is free, so give the listener another chance to close.
+            pass
+        else:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except ConnectionResetError:
+                pass
         await asyncio.sleep(0.02)
     return False
 
