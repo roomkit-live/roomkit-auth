@@ -1,7 +1,7 @@
 [package]
 name = "roomkit-auth-python"
 description = "Python bindings for the ChatGPT sign-in of roomkit-auth"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -18,7 +18,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # The ChatGPT sign-in only: no Google Cloud or Microsoft Entra identity.
-roomkit-auth = { version = "0.1.0", path = "../..", default-features = false, features = ["accounts", "keychain"] }
+roomkit-auth = { version = "0.2.0", path = "../..", default-features = false, features = ["accounts", "keychain"] }
 # Stable CPython ABI, with a separate Tokio/asyncio bridge for awaitable calls.
 pyo3 = { version = "0.30", features = ["abi3-py312"] }
 pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }

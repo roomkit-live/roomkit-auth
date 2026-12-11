@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "roomkit-auth"
-version = "0.1.0"
+version = "0.2.0"
 description = "Sign in with ChatGPT for local asyncio applications"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,6 +19,7 @@ classifiers = [
     "Programming Language :: Rust",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Framework :: AsyncIO",
     "Typing :: Typed",
 ]

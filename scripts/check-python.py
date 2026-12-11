@@ -99,7 +99,21 @@ def test_installed(wheel: Path, work: Path) -> None:
     # From the work directory and isolated, so that the sources in python/ stay
     # out of reach and only the installed wheel is imported.
     tests = str(ROOT / "bindings/python/tests")
-    run(str(python), "-I", "-m", "pytest", "-p", "no:cacheprovider", "-q", tests, cwd=work)
+    if os.name == "nt":
+        # The local fake issuer suite uses the Unix file store. Windows ships
+        # the Credential Manager backend and refuses file-backed tokens.
+        run(str(python), "-I", "-m", "pytest", "-q", str(Path(tests) / "test_errors.py"), cwd=work)
+        run(
+            str(python),
+            "-I",
+            "-c",
+            "from roomkit_auth import ChatGpt; from tempfile import TemporaryDirectory; "
+            "d = TemporaryDirectory(); "
+            "assert ChatGpt(d.name, 'Release test', keychain='roomkit-auth-ci').accounts() == []",
+            cwd=work,
+        )
+    else:
+        run(str(python), "-I", "-m", "pytest", "-p", "no:cacheprovider", "-q", tests, cwd=work)
     run(str(python), "-I", "-m", "mypy.stubtest", f"{PACKAGE}._native", cwd=work)
     run(
         str(python),

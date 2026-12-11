@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Keychain storage, behind the `keychain` feature: `ChatGpt::with_storage` and
   `Google::with_storage` with `Storage::keychain(service)` keep the tokens in the macOS
@@ -14,7 +14,7 @@
   `bindings/python` with the `accounts` and `keychain` features only): the ChatGPT sign-in for asyncio
   programs, with an exception per error, type stubs, and a cancelled `wait()` that
   cancels the sign-in. `ChatGpt(..., keychain=service)` keeps the tokens in the
-  system keychain (`KeychainUnavailableError` when it cannot). Not published to PyPI yet.
+  system keychain (`KeychainUnavailableError` when it cannot). Install the package with `python -m pip install roomkit-auth==0.2.0`.
 
 - `MicrosoftEntra`, behind the `microsoft-entra` feature: the identity of a Microsoft
   Entra application for a server process, proved by a client secret or a certificate,

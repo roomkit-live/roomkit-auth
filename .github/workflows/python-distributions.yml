@@ -1,0 +1,57 @@
+name: Python distributions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and install on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: rustup show active-toolchain
+      - run: python -m pip install 'maturin==1.16.0' 'uv>=0.9,<1' 'twine>=6,<7'
+      - id: toolchain
+        if: runner.os == 'Linux'
+        run: python -c 'import tomllib;print("channel=" + tomllib.load(open("rust-toolchain.toml","rb"))["toolchain"]["channel"])' >> "$GITHUB_OUTPUT"
+      - if: runner.os == 'Linux'
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          maturin-version: "1.16.0"
+          rust-toolchain: ${{ steps.toolchain.outputs.channel }}
+          manylinux: "2_34"
+          container: quay.io/pypa/manylinux_2_34_x86_64@sha256:834a2a31de5eabacd4411417b3bbc9fcb6ff9f959972711ab3b73355e7b0928d
+          args: --locked --release --strip --auditwheel check --interpreter python3.12 --out dist
+      - if: runner.os != 'Linux'
+        run: maturin build --locked --release --strip --interpreter python --out dist
+      - name: Test the release wheel
+        run: python scripts/check-python.py --wheel dist/*.whl
+      - if: runner.os == 'Linux'
+        name: Rebuild and test the source distribution
+        run: |
+          maturin sdist --out dist
+          python -m pip wheel --no-deps --wheel-dir rebuilt dist/*.tar.gz
+          python scripts/check-python.py --wheel rebuilt/*.whl
+      - name: Check project metadata
+        run: python -m twine check --strict dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: auth-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error

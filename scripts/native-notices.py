@@ -4,8 +4,7 @@
 The wheel links the Rust dependencies of bindings/python statically, so it ships
 their license texts. They come from the locked Cargo registry sources, license
 files nested in a package included; no notice is fetched from the network. They
-cover what the wheel links on the platforms it supports, Linux and macOS: the
-crates only Android, Windows or UEFI builds link are left out. Run after a
+cover what the wheel links on Linux, macOS and Windows. Run after a
 dependency change:
 
     python scripts/native-notices.py write
@@ -34,6 +33,7 @@ PLATFORMS = (
     "aarch64-unknown-linux-gnu",
     "x86_64-apple-darwin",
     "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
 )
 
 
